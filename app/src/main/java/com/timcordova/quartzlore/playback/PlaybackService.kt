@@ -1,0 +1,232 @@
+package com.timcordova.quartzlore.playback
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.timcordova.quartzlore.AppGraph
+import com.timcordova.quartzlore.LoreApp
+import com.timcordova.quartzlore.MainActivity
+import com.timcordova.quartzlore.data.Book
+import java.io.File
+
+/**
+ * Plays books in the background. The media session gives Android the notification, lock screen,
+ * headphone and Bluetooth controls; previous/next there move between chapters, not files.
+ */
+class PlaybackService : MediaSessionService() {
+    private var session: MediaSession? = null
+    private lateinit var graph: AppGraph
+    private val handler = Handler(Looper.getMainLooper())
+    private var playingSince = 0L
+
+    private val saver = object : Runnable {
+        override fun run() {
+            save()
+            handler.postDelayed(this, 5_000)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        graph = (application as LoreApp).graph
+        val exo = ExoPlayer.Builder(this)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                    .build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        val player = ChapterPlayer(exo, graph)
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    playingSince = SystemClock.elapsedRealtime()
+                    handler.removeCallbacks(saver)
+                    handler.postDelayed(saver, 5_000)
+                } else {
+                    save()
+                    handler.removeCallbacks(saver)
+                }
+            }
+
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                // Moving from one file into the next during playback isn't a jump worth saving early.
+                if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION) save()
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) save(finished = true)
+            }
+        })
+
+        val open = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        session = MediaSession.Builder(this, player)
+            .setSessionActivity(open)
+            .setCallback(SessionCallback())
+            .build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = session?.player
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+            save()
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        save()
+        handler.removeCallbacks(saver)
+        session?.run {
+            player.release()
+            release()
+        }
+        session = null
+        super.onDestroy()
+    }
+
+    /** Writes the current position; also counts the time listened since the last save. */
+    private fun save(finished: Boolean = false) {
+        val player = session?.player ?: return
+        val (bookId, _) = MediaIds.parse(player.currentMediaItem?.mediaId) ?: return
+        val book = graph.store.book(bookId) ?: return
+        val track = book.tracks.getOrNull(player.currentMediaItemIndex) ?: return
+        val now = SystemClock.elapsedRealtime()
+        val listened = if (playingSince > 0) now - playingSince else 0
+        playingSince = if (player.isPlaying) now else 0
+        val position = if (finished) book.durationMs else track.startMs + player.currentPosition
+        graph.store.saveProgress(bookId, position, listened, finished = if (finished) true else null)
+    }
+
+    private inner class SessionCallback : MediaSession.Callback {
+        /** Controllers send only IDs; the service fills in the file and details from the library. */
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> =
+            Futures.immediateFuture(mediaItems.mapNotNull { resolve(it) }.toMutableList())
+
+        private fun resolve(item: MediaItem): MediaItem? {
+            val (bookId, index) = MediaIds.parse(item.mediaId) ?: return null
+            val book = graph.store.book(bookId) ?: return null
+            return MediaIds.item(book, index, withUri = true)
+        }
+    }
+}
+
+object MediaIds {
+    fun id(bookId: String, index: Int) = "$bookId#$index"
+
+    fun parse(mediaId: String?): Pair<String, Int>? {
+        if (mediaId == null) return null
+        val bookId = mediaId.substringBefore('#')
+        val index = mediaId.substringAfter('#', "").toIntOrNull() ?: return null
+        return bookId to index
+    }
+
+    fun item(book: Book, index: Int, withUri: Boolean): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(book.title)
+            .setArtist(book.author)
+            .setAlbumTitle(book.series ?: book.title)
+            .setAlbumArtist(book.author)
+            .setArtworkUri(book.coverPath?.let { Uri.fromFile(File(it)) })
+            .setIsPlayable(true)
+            .setIsBrowsable(false)
+            .build()
+        val builder = MediaItem.Builder().setMediaId(id(book.id, index)).setMediaMetadata(metadata)
+        if (withUri) book.tracks.getOrNull(index)?.let { builder.setUri(it.uri) }
+        return builder.build()
+    }
+}
+
+/** Makes the system's previous/next buttons step through chapters, and skip back/forward use the chosen amount. */
+private class ChapterPlayer(player: Player, private val graph: AppGraph) : ForwardingPlayer(player) {
+
+    private fun book(): Book? = MediaIds.parse(currentMediaItem?.mediaId)?.let { graph.store.book(it.first) }
+
+    private fun globalPosition(book: Book): Long =
+        (book.tracks.getOrNull(currentMediaItemIndex)?.startMs ?: 0) + currentPosition
+
+    private fun seekGlobal(book: Book, positionMs: Long) {
+        val (index, offset) = book.locate(positionMs)
+        seekTo(index, offset)
+    }
+
+    override fun getAvailableCommands(): Player.Commands {
+        val base = super.getAvailableCommands()
+        if (mediaItemCount == 0) return base
+        return base.buildUpon()
+            .add(Player.COMMAND_SEEK_TO_NEXT)
+            .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+            .add(Player.COMMAND_SEEK_BACK)
+            .add(Player.COMMAND_SEEK_FORWARD)
+            .build()
+    }
+
+    override fun isCommandAvailable(command: Int): Boolean {
+        if (mediaItemCount > 0 && command in CHAPTER_COMMANDS) return true
+        return super.isCommandAvailable(command)
+    }
+
+    override fun seekToNext() {
+        val book = book() ?: return super.seekToNext()
+        val position = globalPosition(book)
+        val next = book.chapters.getOrNull(book.chapterIndexAt(position) + 1) ?: return
+        seekGlobal(book, next.startMs)
+    }
+
+    override fun seekToPrevious() {
+        val book = book() ?: return super.seekToPrevious()
+        val position = globalPosition(book)
+        val index = book.chapterIndexAt(position)
+        val chapter = book.chapters.getOrNull(index) ?: return
+        // Like a music player: a few seconds in, "previous" restarts the chapter.
+        val target = if (position - chapter.startMs > 3_000 || index == 0) chapter.startMs else book.chapters[index - 1].startMs
+        seekGlobal(book, target)
+    }
+
+    override fun seekBack() {
+        val book = book() ?: return super.seekBack()
+        seekGlobal(book, globalPosition(book) - graph.store.settings.value.skipSeconds * 1000L)
+    }
+
+    override fun seekForward() {
+        val book = book() ?: return super.seekForward()
+        seekGlobal(book, globalPosition(book) + graph.store.settings.value.skipSeconds * 1000L)
+    }
+
+    companion object {
+        private val CHAPTER_COMMANDS = setOf(
+            Player.COMMAND_SEEK_TO_NEXT,
+            Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_BACK,
+            Player.COMMAND_SEEK_FORWARD,
+        )
+    }
+}

@@ -1,0 +1,22 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/app/build
+/captures
+.externalNativeBuild
+.cxx
+# The release key and its passwords never go in the repo.
+keystore.properties
+*.jks
+*.keystore
+# Test audiobooks never go in the repo.
+*.m4b
+*.m4a
+*.mp3
+*.aac
+*.ogg
+*.opus
+*.flac
