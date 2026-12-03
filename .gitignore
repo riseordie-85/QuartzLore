@@ -20,3 +20,4 @@ keystore.properties
 *.ogg
 *.opus
 *.flac
+.kotlin
