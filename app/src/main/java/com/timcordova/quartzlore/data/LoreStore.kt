@@ -150,6 +150,7 @@ class LoreStore(context: Context, private val scope: CoroutineScope) {
         put("duration", b.durationMs); put("cover", b.coverPath ?: JSONObject.NULL)
         put("primary", b.primary ?: JSONObject.NULL); put("secondary", b.secondary ?: JSONObject.NULL)
         put("added", b.addedAt); put("signature", b.signature)
+        put("genres", JSONArray(b.genres)); put("fileDate", b.fileDate)
         put("tracks", JSONArray().apply {
             b.tracks.forEach { t ->
                 put(JSONObject().put("uri", t.uri).put("name", t.name).put("duration", t.durationMs).put("start", t.startMs))
@@ -190,6 +191,8 @@ class LoreStore(context: Context, private val scope: CoroutineScope) {
             secondary = if (o.isNull("secondary")) null else o.getInt("secondary"),
             addedAt = o.optLong("added"),
             signature = o.optString("signature"),
+            genres = o.optJSONArray("genres")?.let { g -> List(g.length()) { g.getString(it) } }.orEmpty(),
+            fileDate = o.optLong("fileDate"),
         )
     }
 

@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -77,6 +78,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import com.timcordova.quartzlore.achievements.Achievement
+import com.timcordova.quartzlore.achievements.Achievements
+import com.timcordova.quartzlore.data.Kinds
+import com.timcordova.quartzlore.share.ShareAchievement
 import com.timcordova.quartzlore.share.ShareCard
 import com.timcordova.quartzlore.share.ShareFormat
 import com.timcordova.quartzlore.share.ShareInfo
@@ -102,7 +107,7 @@ sealed interface Panel {
     data object Chapters : Panel
     data object Speed : Panel
     data object Sleep : Panel
-    data object Share : Panel
+    data class Share(val achievement: ShareAchievement? = null) : Panel
 }
 
 @Composable
@@ -165,12 +170,20 @@ fun PanelHost(
                             effectiveSecondary = effectiveSecondary,
                             onPickFolder = onPickFolder,
                             onWebsite = onWebsite,
+                            onShareAchievement = { a -> onPanel(Panel.Share(ShareAchievement(a.title, a.description))) },
                         )
                         Panel.Chapters -> if (book != null) ChaptersBody(book, conn, cap - 28.u) { onPanel(null) }
                         Panel.Speed -> SpeedBody(conn)
                         Panel.Sleep -> SleepBody()
-                        Panel.Share -> if (book != null) {
-                            ShareBody(book, conn, settings, effectivePrimary, effectiveSecondary, full - 28.u)
+                        is Panel.Share -> if (book != null) {
+                            ShareBody(book, conn, settings, effectivePrimary, effectiveSecondary, full - 28.u, kind.achievement)
+                        } else {
+                            Text(
+                                "Start a book to share.",
+                                style = lore(36, FontWeight.Normal),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 60.u),
+                            )
                         }
                         null -> Spacer(Modifier.height(1.u))
                     }
@@ -198,11 +211,13 @@ private fun MenuPanel(
     effectiveSecondary: Color,
     onPickFolder: () -> Unit,
     onWebsite: () -> Unit,
+    onShareAchievement: (Achievement) -> Unit,
 ) {
     Column {
-        Row(Modifier.fillMaxWidth().height(90.u), horizontalArrangement = Arrangement.spacedBy(22.u)) {
+        Row(Modifier.fillMaxWidth().height(90.u), horizontalArrangement = Arrangement.spacedBy(16.u)) {
             MenuTab("Bookmarks", tab == 0, Modifier.weight(1f)) { onTab(0) }
-            MenuTab("Settings", tab == 1, Modifier.weight(1f)) { onTab(1) }
+            MenuTab("Achievements", tab == 1, Modifier.weight(1.15f)) { onTab(1) }
+            MenuTab("Settings", tab == 2, Modifier.weight(1f)) { onTab(2) }
         }
         AnimatedContent(
             targetState = tab,
@@ -214,10 +229,10 @@ private fun MenuPanel(
             },
             label = "menu tab",
         ) { t ->
-            if (t == 0) {
-                BookmarksBody(book, bookmarks, conn, store, Modifier.heightIn(max = cap - 90.u))
-            } else {
-                SettingsBody(
+            when (t) {
+                0 -> BookmarksBody(book, bookmarks, conn, store, Modifier.heightIn(max = cap - 90.u))
+                1 -> AchievementsBody(Modifier.height(fullHeight - 90.u), onShareAchievement)
+                else -> SettingsBody(
                     settings, store, book, scan, effectivePrimary, effectiveSecondary, onPickFolder, onWebsite,
                     Modifier.height(fullHeight - 90.u),
                 )
@@ -241,7 +256,7 @@ private fun MenuTab(label: String, selected: Boolean, modifier: Modifier, onClic
             .bounceClick(pressedScale = 0.95f, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = lore(44, FontWeight.Bold, ink))
+        Text(label, style = lore(36, FontWeight.Bold, ink), maxLines = 1, softWrap = false)
     }
 }
 
@@ -708,7 +723,15 @@ private fun SleepBody() {
 
 /** A preview of the progress card, vertical or square, and a button for Android's share sheet. */
 @Composable
-private fun ShareBody(book: Book, conn: PlayerConnection, settings: Settings, primary: Color, secondary: Color, maxHeight: Dp) {
+private fun ShareBody(
+    book: Book,
+    conn: PlayerConnection,
+    settings: Settings,
+    primary: Color,
+    secondary: Color,
+    maxHeight: Dp,
+    achievement: ShareAchievement?,
+) {
     val context = LocalContext.current
     var format by remember { mutableStateOf(ShareFormat.Vertical) }
     // The card shows where the book was when the panel opened.
@@ -725,14 +748,14 @@ private fun ShareBody(book: Book, conn: PlayerConnection, settings: Settings, pr
             opacity = settings.opacity,
         )
     }
-    val card by produceState<android.graphics.Bitmap?>(null, info, format) {
-        value = withContext(Dispatchers.Default) { ShareCard.render(context, info, format) }
+    val card by produceState<android.graphics.Bitmap?>(null, info, format, achievement) {
+        value = withContext(Dispatchers.Default) { ShareCard.render(context, info, format, achievement) }
     }
     // Room for the title, the format choice and the button; the rest goes to the preview.
     val previewHeight = (maxHeight - 400.u).coerceAtLeast(200.u)
 
     Column(Modifier.fillMaxWidth().padding(vertical = 20.u), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Share Progress", style = lore(44))
+        Text(if (achievement != null) "Share Achievement" else "Share Progress", style = lore(44))
         Spacer(Modifier.height(24.u))
         Box(
             Modifier
@@ -758,7 +781,12 @@ private fun ShareBody(book: Book, conn: PlayerConnection, settings: Settings, pr
         Spacer(Modifier.height(28.u))
         PillButton(
             "Share",
-            { card?.let { ShareCard.share(context, it, book.title) } },
+            {
+                card?.let {
+                    context.graph.log.event(Kinds.SHARE, book.id)
+                    ShareCard.share(context, it, achievement?.title ?: book.title)
+                }
+            },
             Modifier.size(420.u, 94.u),
             fill = LocalLore.current.secondary,
             textColor = Ink,
@@ -766,5 +794,93 @@ private fun ShareBody(book: Book, conn: PlayerConnection, settings: Settings, pr
             outlined = true,
             radius = 30,
         )
+    }
+}
+
+// ---- Achievements -----------------------------------------------------------------------------
+
+@Composable
+private fun AchievementsBody(modifier: Modifier, onShare: (Achievement) -> Unit) {
+    val center = LocalContext.current.graph.achievements
+    val unlocked by center.unlocked.collectAsStateWithLifecycle()
+    val progress by produceState(emptyMap<String, Int>(), unlocked) { value = center.progress() }
+    val lore = LocalLore.current
+    val total = Achievements.all.size
+    val fraction by androidx.compose.animation.core.animateFloatAsState(
+        unlocked.size / total.toFloat(),
+        spring(dampingRatio = 0.8f, stiffness = 120f),
+        label = "achievements",
+    )
+    LazyColumn(modifier.fillMaxWidth()) {
+        item(key = "summary") {
+            Column(Modifier.padding(horizontal = 26.u, vertical = 24.u)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("${unlocked.size}", style = lore(84, FontWeight.ExtraBold))
+                    Spacer(Modifier.width(16.u))
+                    Text("of $total unlocked", style = lore(36, FontWeight.Normal), modifier = Modifier.padding(bottom = 14.u))
+                }
+                Spacer(Modifier.height(10.u))
+                Box(Modifier.fillMaxWidth().height(28.u).clip(CircleShape).background(Ink).padding(5.u)) {
+                    if (fraction > 0f) {
+                        Box(Modifier.fillMaxWidth(fraction.coerceIn(0.04f, 1f)).fillMaxHeight().clip(CircleShape).background(lore.primary))
+                    }
+                }
+                Spacer(Modifier.height(14.u))
+                Text("Tap an unlocked achievement to share it.", style = lore(26, FontWeight.Normal))
+            }
+        }
+        Achievements.categories.forEach { category ->
+            item(key = "head-$category") {
+                Column {
+                    ThickDivider()
+                    Text(category, style = lore(30, FontWeight.ExtraBold), modifier = Modifier.padding(start = 26.u, top = 26.u, bottom = 6.u))
+                }
+            }
+            val list = Achievements.all.filter { it.category == category }
+            itemsIndexed(list, key = { _, a -> a.id }) { i, a ->
+                Column {
+                    AchievementRow(a, unlocked[a.id], progress[a.id], onShare)
+                    if (i < list.lastIndex) DottedDivider()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AchievementRow(a: Achievement, unlockedAt: Long?, progress: Int?, onShare: (Achievement) -> Unit) {
+    val lore = LocalLore.current
+    val done = unlockedAt != null
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (done) Modifier.bounceClick(pressedScale = 0.97f) { onShare(a) } else Modifier)
+            .padding(horizontal = 26.u, vertical = 24.u),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).graphicsLayer { alpha = if (done) 1f else 0.45f }) {
+            Text(a.title, style = lore(40), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(a.description, style = lore(30, FontWeight.Normal))
+            if (unlockedAt != null) {
+                Text(
+                    "Unlocked " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(unlockedAt)),
+                    style = lore(24, FontWeight.Bold),
+                    modifier = Modifier.padding(top = 4.u),
+                )
+            }
+        }
+        Spacer(Modifier.width(20.u))
+        if (done) {
+            Box(
+                Modifier
+                    .size(76.u)
+                    .clip(CircleShape)
+                    .background(lore.secondary)
+                    .border(4.u, Ink, CircleShape)
+                    .padding(14.u),
+            ) { Glyph(LoreGlyph.Check, Modifier.fillMaxSize(), strokeWidth = 2.6f) }
+        } else if (a.goal > 1 && progress != null) {
+            Text("${progress.coerceAtMost(a.goal)} / ${a.goal}", style = lore(30), modifier = Modifier.graphicsLayer { alpha = 0.6f })
+        }
     }
 }

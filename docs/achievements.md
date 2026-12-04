@@ -3,9 +3,10 @@
 The agreed list (Dec 3, 2026): 56 achievements, all counted on the device from Lore's own
 listening log. Nothing is sent anywhere. Rules are written the way the app will check them.
 
-Needs from the app before building: the listening log (sessions with start, end, speed),
-rewind/skip/pause counts, a finish count per book, genres read from the files, and the
-sleep timer events (done).
+Built (Dec 2026): the listening log lives in `store/log.jsonl` (sessions with start, end, book
+positions and speed, plus rewind, skip, pause, speed, finish, bookmark, sleep timer and share
+events). Rules are in `achievements/Achievements.kt` and `achievements/Stats.kt`. Listening from
+before the log existed isn't counted, and books marked finished by hand don't count as finished.
 
 ## Book & Series Milestones
 - **Cover to Cover**: finish your first audiobook.

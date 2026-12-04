@@ -67,7 +67,7 @@ class LibraryScanner(private val context: Context, private val store: LoreStore,
                 val books = ArrayList<Book>()
                 for (c in candidates) {
                     val id = hash(folder + "|" + c.key)
-                    val signature = hash(c.files.joinToString("|") { "${it.name}:${it.size}:${it.modified}" } +
+                    val signature = hash("v2|" + c.files.joinToString("|") { "${it.name}:${it.size}:${it.modified}" } +
                         "|" + c.images.joinToString { "${it.name}:${it.modified}" } + "|" + (c.metadataJson?.modified ?: 0))
                     val old = existing[id]
                     val book = if (old != null && old.signature == signature && old.tracks.isNotEmpty()) old
@@ -135,7 +135,8 @@ class LibraryScanner(private val context: Context, private val store: LoreStore,
     // ---- Reading one book --------------------------------------------------------------------
 
     private class FileInfo(val title: String?, val album: String?, val artist: String?, val albumArtist: String?,
-                           val composer: String?, val year: Int?, val durationMs: Long, val picture: ByteArray?)
+                           val composer: String?, val year: Int?, val durationMs: Long, val picture: ByteArray?,
+                           val genre: String?)
 
     private fun info(uri: Uri, wantPicture: Boolean): FileInfo {
         val r = MediaMetadataRetriever()
@@ -153,6 +154,7 @@ class LibraryScanner(private val context: Context, private val store: LoreStore,
                 year = year,
                 durationMs = key(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0,
                 picture = if (wantPicture) r.embeddedPicture else null,
+                genre = key(MediaMetadataRetriever.METADATA_KEY_GENRE),
             )
         } finally {
             r.release()
@@ -212,6 +214,7 @@ class LibraryScanner(private val context: Context, private val store: LoreStore,
         var series: String? = if (c.path.size >= 3) c.path[c.path.size - 2] else null
         var seriesIndex: Float? = null
         var year = first.year
+        var genres = first.genre?.split(";", "/", ",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
 
         BOOK_NUMBER.find(folderName ?: title)?.let { m ->
             seriesIndex = m.groupValues[1].toFloatOrNull()
@@ -233,6 +236,7 @@ class LibraryScanner(private val context: Context, private val store: LoreStore,
                         seriesIndex = s.substringAfter(" #", "").toFloatOrNull() ?: seriesIndex
                     }
                 }
+                o.optJSONArray("genres")?.let { a -> if (a.length() > 0) genres = List(a.length()) { a.getString(it) } }
                 (o.optString("publishedYear").toIntOrNull() ?: o.optString("publishedDate").take(4).toIntOrNull())?.let { year = it }
             }
         }
@@ -269,6 +273,8 @@ class LibraryScanner(private val context: Context, private val store: LoreStore,
             secondary = secondary,
             addedAt = addedAt ?: System.currentTimeMillis(),
             signature = signature,
+            genres = genres,
+            fileDate = c.files.map { it.modified }.filter { it > 0 }.minOrNull() ?: 0,
         )
     }
 

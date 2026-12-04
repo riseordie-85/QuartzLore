@@ -15,10 +15,13 @@ so nothing it knows about you or your books can leave the phone.
 - Themes: colors pulled from the cover (or custom), drop shadow, background overlay with blur and
   opacity steps.
 - Background playback with notification, lock screen, headphone and Bluetooth controls.
+- Sleep timer (minutes or end of chapter) with a fade-out and shake to add 5 minutes.
+- Share cards (vertical and square) drawn from the book and theme, handed to Android's share sheet.
+- 56 achievements (see `docs/achievements.md`), worked out on the phone from a private listening
+  log; an unlock banner that shares, and an Achievements tab with progress.
 
 ## Later phases
-- Audiobookshelf server, stats sync (outside sources and Quartz Reader), shareable progress images,
-  casting.
+- Audiobookshelf server, stats sync (outside sources and Quartz Reader), casting.
 
 ## Building
 Open in Android Studio and run. Release builds use `keystore.properties` beside the project when it

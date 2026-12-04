@@ -72,11 +72,14 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.timcordova.quartzlore.data.Book
+import com.timcordova.quartzlore.data.Kinds
+import com.timcordova.quartzlore.graph
 import com.timcordova.quartzlore.data.LibraryLayout
 import com.timcordova.quartzlore.data.LoreStore
 import com.timcordova.quartzlore.data.Progress
@@ -768,6 +771,7 @@ private fun BookMenu(
     onDismiss: () -> Unit,
     onPlay: (Book) -> Unit,
 ) {
+    val context = LocalContext.current
     var shown by remember { mutableStateOf<Book?>(null) }
     if (book != null) shown = book
     BackHandler(enabled = book != null, onBack = onDismiss)
@@ -812,6 +816,7 @@ private fun BookMenu(
                 DottedDivider()
                 MenuRow(if (p?.finished == true) "Mark as Not Finished" else "Mark as Finished") {
                     store.setFinished(b.id, p?.finished != true)
+                    if (p?.finished != true) context.graph.log.event(Kinds.MARK_FINISHED, b.id)
                     if (p?.finished != true && conn.loadedBookId == b.id) conn.pause()
                     onDismiss()
                 }

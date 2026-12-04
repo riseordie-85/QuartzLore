@@ -35,7 +35,14 @@ data class Book(
     val addedAt: Long,
     /** Changes whenever the book's files change, so a rescan can skip books it already read. */
     val signature: String,
+    val genres: List<String> = emptyList(),
+    /** When the oldest of the book's files was last changed: how long it has really been around. */
+    val fileDate: Long = 0,
 ) {
+    /** Narrators one by one ("A, B & C" → three). */
+    val narrators: List<String>
+        get() = narrator.split(",", "&", ";", " and ").map { it.trim() }.filter { it.isNotEmpty() }
+
     val seriesLine: String?
         get() = series?.let { name ->
             val number = seriesIndex?.let { if (it % 1f == 0f) it.toInt().toString() else it.toString() }

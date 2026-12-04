@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.min
 import com.timcordova.quartzlore.data.Book
+import com.timcordova.quartzlore.data.Kinds
 import com.timcordova.quartzlore.data.LoreStore
 import com.timcordova.quartzlore.data.Settings
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,6 +73,7 @@ fun PlayerScreen(
     panel: Panel?,
     onPanel: (Panel?) -> Unit,
 ) {
+    val context = LocalContext.current
     var toast by remember { mutableStateOf<String?>(null) }
     var toastId by remember { mutableIntStateOf(0) }
     LaunchedEffect(toastId) {
@@ -83,6 +85,7 @@ fun PlayerScreen(
     val addBookmark: () -> Unit = {
         val position = conn.positionOf(book)
         store.addBookmark(book.id, position)
+        context.graph.log.event(Kinds.BOOKMARK, book.id, position)
         val chapter = book.chapters.getOrNull(book.chapterIndexAt(position))
         toast = "Bookmarked " + (chapter?.let { "${it.title} at ${Format.clock(position - it.startMs)}" } ?: Format.clock(position))
         toastId++
@@ -96,7 +99,7 @@ fun PlayerScreen(
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).fillMaxHeight().padding(40.u), contentAlignment = Alignment.Center) {
                     BoxWithConstraints(contentAlignment = Alignment.Center) {
-                        FlipCover(book, conn, settings, sharedKey, Modifier.size(min(maxWidth, maxHeight))) { onPanel(Panel.Share) }
+                        FlipCover(book, conn, settings, sharedKey, Modifier.size(min(maxWidth, maxHeight))) { onPanel(Panel.Share()) }
                     }
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -108,7 +111,7 @@ fun PlayerScreen(
                 Spacer(Modifier.height(58.u))
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     val side = min(770.u, min(maxWidth, maxHeight))
-                    FlipCover(book, conn, settings, sharedKey, Modifier.size(side)) { onPanel(Panel.Share) }
+                    FlipCover(book, conn, settings, sharedKey, Modifier.size(side)) { onPanel(Panel.Share()) }
                 }
                 Spacer(Modifier.height(40.u))
                 PlayerControls(book, conn, settings, panel, onPanel, addBookmark)

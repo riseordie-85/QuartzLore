@@ -11,6 +11,7 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -21,6 +22,7 @@ import com.timcordova.quartzlore.AppGraph
 import com.timcordova.quartzlore.LoreApp
 import com.timcordova.quartzlore.MainActivity
 import com.timcordova.quartzlore.data.Book
+import com.timcordova.quartzlore.data.Kinds
 import java.io.File
 
 /**
@@ -33,9 +35,14 @@ class PlaybackService : MediaSessionService() {
     private val handler = Handler(Looper.getMainLooper())
     private var playingSince = 0L
 
+    private lateinit var recorder: SessionRecorder
+    private var saves = 0
+
     private val saver = object : Runnable {
         override fun run() {
             save()
+            // Every 3 minutes, close the listening-log stretch and start a fresh one.
+            if (++saves % 36 == 0) session?.player?.let { recorder.roll(it) }
             handler.postDelayed(this, 5_000)
         }
     }
@@ -43,6 +50,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         graph = (application as LoreApp).graph
+        recorder = SessionRecorder(graph)
         val exo = ExoPlayer.Builder(this)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -57,6 +65,7 @@ class PlaybackService : MediaSessionService() {
         val player = ChapterPlayer(exo, graph)
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) recorder.begin(player) else recorder.end(player)
                 if (isPlaying) {
                     playingSince = SystemClock.elapsedRealtime()
                     handler.removeCallbacks(saver)
@@ -70,10 +79,41 @@ class PlaybackService : MediaSessionService() {
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 // Moving from one file into the next during playback isn't a jump worth saving early.
                 if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION) save()
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    val old = recorder.locate(oldPosition.mediaItem, oldPosition.mediaItemIndex, oldPosition.positionMs)
+                    val new = recorder.locate(newPosition.mediaItem, newPosition.mediaItemIndex, newPosition.positionMs)
+                    if (old != null && new != null && old.first == new.first) {
+                        val wasOpen = recorder.open
+                        recorder.end(player, at = old.second)
+                        val jump = new.second - old.second
+                        if (jump != 0L) {
+                            graph.log.event(if (jump < 0) Kinds.REWIND else Kinds.SKIP, old.first, old.second, kotlin.math.abs(jump))
+                        }
+                        if (wasOpen) recorder.begin(player)
+                    }
+                }
+            }
+
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                recorder.roll(player)
+                graph.log.event(Kinds.SPEED, recorder.current(player)?.first, value = (playbackParameters.speed * 100).toLong())
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                    val at = recorder.current(player)
+                    graph.log.event(Kinds.PAUSE, at?.first, at?.second ?: 0)
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) save(finished = true)
+                if (playbackState == Player.STATE_ENDED) {
+                    val (bookId, _) = MediaIds.parse(player.currentMediaItem?.mediaId) ?: (null to 0)
+                    val book = graph.store.book(bookId)
+                    recorder.end(player, at = book?.durationMs)
+                    save(finished = true)
+                    if (book != null) graph.log.event(Kinds.FINISH, book.id, book.durationMs)
+                }
             }
         })
 
@@ -100,6 +140,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        session?.player?.let { recorder.end(it) }
         save()
         handler.removeCallbacks(saver)
         session?.run {

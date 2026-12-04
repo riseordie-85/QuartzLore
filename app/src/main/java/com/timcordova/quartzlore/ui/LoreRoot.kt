@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -56,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timcordova.quartzlore.data.Settings
 import com.timcordova.quartzlore.graph
+import com.timcordova.quartzlore.share.ShareAchievement
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -229,6 +231,14 @@ fun LoreRoot() {
                         )
                     }
                 }
+
+                // New achievements drop in over the header; tapping one shares it.
+                AchievementBanner(
+                    onShare = { a -> panel = Panel.Share(ShareAchievement(a.title, a.description)) },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 30.u, start = 26.u, end = 26.u),
+                )
             }
         }
     }
