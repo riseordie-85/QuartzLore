@@ -18,6 +18,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -338,18 +340,35 @@ private fun sortLabel(s: SortOrder) = when (s) {
     SortOrder.NewOld -> "New/Old"
     SortOrder.ShortLong -> "Short/Long"
     SortOrder.LongShort -> "Long/Short"
+    SortOrder.AuthorAZ -> "Author A/Z"
+    SortOrder.AuthorZA -> "Author Z/A"
+    SortOrder.TitleAZ -> "Title A/Z"
+    SortOrder.TitleZA -> "Title Z/A"
     SortOrder.NotListened -> "Not Listened"
     SortOrder.Listened -> "Listened"
 }
 
+/** "The Way of Kings" files under W: a leading The, A or An doesn't count when sorting by title. */
+private fun titleKey(title: String): String =
+    title.lowercase().trim().replace(Regex("^(the|a|an)\\s+"), "")
+
 private fun arrange(books: List<Book>, progress: Map<String, Progress>, sort: SortOrder): List<Book> {
     val byPublished = compareBy<Book>({ it.year ?: Int.MAX_VALUE }, { (it.series ?: it.title).lowercase() }, { it.seriesIndex ?: 0f }, { it.title.lowercase() })
+    // Books with no author go last either way; a series stays in order under its author.
+    val byAuthor = compareBy<Book>({ it.author.isBlank() }, { it.author.lowercase() }, { (it.series ?: it.title).lowercase() }, { it.seriesIndex ?: 0f })
+    val byAuthorDesc = compareBy<Book> { it.author.isBlank() }.thenByDescending { it.author.lowercase() }
+        .thenBy { (it.series ?: it.title).lowercase() }.thenBy { it.seriesIndex ?: 0f }
+    val byTitle = compareBy<Book>({ titleKey(it.title) }, { it.author.lowercase() })
     fun listened(b: Book) = progress[b.id]?.let { it.started || it.finished } == true
     return when (sort) {
         SortOrder.OldNew -> books.sortedWith(byPublished)
         SortOrder.NewOld -> books.sortedWith(compareBy<Book> { it.year == null }.thenByDescending { it.year ?: 0 }.thenBy { (it.series ?: it.title).lowercase() }.thenBy { it.seriesIndex ?: 0f })
         SortOrder.ShortLong -> books.sortedBy { it.durationMs }
         SortOrder.LongShort -> books.sortedByDescending { it.durationMs }
+        SortOrder.AuthorAZ -> books.sortedWith(byAuthor)
+        SortOrder.AuthorZA -> books.sortedWith(byAuthorDesc)
+        SortOrder.TitleAZ -> books.sortedWith(byTitle)
+        SortOrder.TitleZA -> books.sortedWith(byTitle.reversed())
         SortOrder.NotListened -> books.filterNot(::listened).sortedWith(byPublished)
         SortOrder.Listened -> books.filter(::listened).sortedWith(byPublished)
     }
@@ -682,6 +701,7 @@ private fun SortMenu(settings: Settings, store: LoreStore, onClose: () -> Unit) 
             .clip(RoundedCornerShape(30.u))
             .background(Paper)
             .border(4.5f.u, Ink, RoundedCornerShape(30.u))
+            .verticalScroll(rememberScrollState())
             .padding(vertical = 14.u),
     ) {
         OneLine("Date Published", 26, FontWeight.ExtraBold, modifier = Modifier.padding(start = 40.u, top = 12.u, bottom = 4.u))
@@ -691,6 +711,14 @@ private fun SortMenu(settings: Settings, store: LoreStore, onClose: () -> Unit) 
         OneLine("Length", 26, FontWeight.ExtraBold, modifier = Modifier.padding(start = 40.u, top = 12.u, bottom = 4.u))
         SortRow("Shortest / Longest", settings.sort == SortOrder.ShortLong) { store.updateSettings { it.copy(sort = SortOrder.ShortLong) }; onClose() }
         SortRow("Longest / Shortest", settings.sort == SortOrder.LongShort) { store.updateSettings { it.copy(sort = SortOrder.LongShort) }; onClose() }
+        DottedDivider(Modifier.padding(horizontal = 30.u, vertical = 6.u))
+        OneLine("Author", 26, FontWeight.ExtraBold, modifier = Modifier.padding(start = 40.u, top = 12.u, bottom = 4.u))
+        SortRow("A / Z", settings.sort == SortOrder.AuthorAZ) { store.updateSettings { it.copy(sort = SortOrder.AuthorAZ) }; onClose() }
+        SortRow("Z / A", settings.sort == SortOrder.AuthorZA) { store.updateSettings { it.copy(sort = SortOrder.AuthorZA) }; onClose() }
+        DottedDivider(Modifier.padding(horizontal = 30.u, vertical = 6.u))
+        OneLine("Title", 26, FontWeight.ExtraBold, modifier = Modifier.padding(start = 40.u, top = 12.u, bottom = 4.u))
+        SortRow("A / Z", settings.sort == SortOrder.TitleAZ) { store.updateSettings { it.copy(sort = SortOrder.TitleAZ) }; onClose() }
+        SortRow("Z / A", settings.sort == SortOrder.TitleZA) { store.updateSettings { it.copy(sort = SortOrder.TitleZA) }; onClose() }
         DottedDivider(Modifier.padding(horizontal = 30.u, vertical = 6.u))
         SortRow("Not Listened to", settings.sort == SortOrder.NotListened) { store.updateSettings { it.copy(sort = SortOrder.NotListened) }; onClose() }
         SortRow("Listened to", settings.sort == SortOrder.Listened) { store.updateSettings { it.copy(sort = SortOrder.Listened) }; onClose() }

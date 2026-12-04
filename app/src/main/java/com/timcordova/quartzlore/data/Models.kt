@@ -83,6 +83,10 @@ enum class SortOrder(val label: String) {
     NewOld("New/Old"),
     ShortLong("Shortest/Longest"),
     LongShort("Longest/Shortest"),
+    AuthorAZ("Author A/Z"),
+    AuthorZA("Author Z/A"),
+    TitleAZ("Title A/Z"),
+    TitleZA("Title Z/A"),
     NotListened("Not Listened to"),
     Listened("Listened to"),
 }
