@@ -294,12 +294,14 @@ private fun BottomBar(conn: PlayerConnection, panel: Panel?, onPanel: (Panel?) -
     )
     Row(
         Modifier
-            .width(842.u)
+            .width(920.u)
             .height(160.u)
             .loreShadow(CircleShape, 14.u)
             .clip(CircleShape)
             .background(lore.primary)
-            .border(4.5f.u, Ink, CircleShape),
+            .border(4.5f.u, Ink, CircleShape)
+            // Four items now: keep the outer labels clear of the rounded ends.
+            .padding(horizontal = 34.u),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BarItem(Modifier.weight(1f), selected = panel == Panel.Speed, onClick = { onPanel(if (panel == Panel.Speed) null else Panel.Speed) }) {
