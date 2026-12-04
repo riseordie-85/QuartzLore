@@ -73,6 +73,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.timcordova.quartzlore.share.ShareCard
+import com.timcordova.quartzlore.share.ShareFormat
+import com.timcordova.quartzlore.share.ShareInfo
 import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timcordova.quartzlore.graph
@@ -95,6 +102,7 @@ sealed interface Panel {
     data object Chapters : Panel
     data object Speed : Panel
     data object Sleep : Panel
+    data object Share : Panel
 }
 
 @Composable
@@ -161,6 +169,9 @@ fun PanelHost(
                         Panel.Chapters -> if (book != null) ChaptersBody(book, conn, cap - 28.u) { onPanel(null) }
                         Panel.Speed -> SpeedBody(conn)
                         Panel.Sleep -> SleepBody()
+                        Panel.Share -> if (book != null) {
+                            ShareBody(book, conn, settings, effectivePrimary, effectiveSecondary, full - 28.u)
+                        }
                         null -> Spacer(Modifier.height(1.u))
                     }
                 }
@@ -689,6 +700,71 @@ private fun SleepBody() {
             style = lore(26, FontWeight.Normal),
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 30.u),
+        )
+    }
+}
+
+// ---- Share ------------------------------------------------------------------------------------
+
+/** A preview of the progress card, vertical or square, and a button for Android's share sheet. */
+@Composable
+private fun ShareBody(book: Book, conn: PlayerConnection, settings: Settings, primary: Color, secondary: Color, maxHeight: Dp) {
+    val context = LocalContext.current
+    var format by remember { mutableStateOf(ShareFormat.Vertical) }
+    // The card shows where the book was when the panel opened.
+    val info = remember(book.id, primary, secondary, settings.dropShadow, settings.backgroundOverlay, settings.blur, settings.opacity) {
+        ShareInfo(
+            book = book,
+            positionMs = conn.positionOf(book),
+            speed = if (book.id == conn.loadedBookId) conn.speed else settings.speed,
+            primary = primary.toArgb(),
+            secondary = secondary.toArgb(),
+            shadows = settings.dropShadow,
+            overlay = settings.backgroundOverlay,
+            blur = settings.blur,
+            opacity = settings.opacity,
+        )
+    }
+    val card by produceState<android.graphics.Bitmap?>(null, info, format) {
+        value = withContext(Dispatchers.Default) { ShareCard.render(context, info, format) }
+    }
+    // Room for the title, the format choice and the button; the rest goes to the preview.
+    val previewHeight = (maxHeight - 400.u).coerceAtLeast(200.u)
+
+    Column(Modifier.fillMaxWidth().padding(vertical = 20.u), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Share Progress", style = lore(44))
+        Spacer(Modifier.height(24.u))
+        Box(
+            Modifier
+                .height(previewHeight)
+                .aspectRatio(format.width / format.height.toFloat())
+                .loreShadow(RoundedCornerShape(20.u), 14.u)
+                .clip(RoundedCornerShape(20.u))
+                .background(Ink),
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.animation.Crossfade(card, animationSpec = tween(250), label = "card") { bmp ->
+                if (bmp != null) {
+                    Image(bmp.asImageBitmap(), "Share card preview", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                }
+            }
+        }
+        Spacer(Modifier.height(28.u))
+        Row(horizontalArrangement = Arrangement.spacedBy(22.u)) {
+            ShareFormat.entries.forEach { f ->
+                ChoicePill(f.label, format == f, { format = f }, width = 240)
+            }
+        }
+        Spacer(Modifier.height(28.u))
+        PillButton(
+            "Share",
+            { card?.let { ShareCard.share(context, it, book.title) } },
+            Modifier.size(420.u, 94.u),
+            fill = LocalLore.current.secondary,
+            textColor = Ink,
+            bold = true,
+            outlined = true,
+            radius = 30,
         )
     }
 }
