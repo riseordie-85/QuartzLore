@@ -396,68 +396,36 @@ private fun FlipCover(book: Book, conn: PlayerConnection, settings: Settings, sh
                 .loreShadow(shape, 22.u)
                 // Tap to turn it over; long-press to share.
                 .bounceClick(pressedScale = 0.97f, onLongClick = onShare) { flipped = !flipped }
-                .semantics { contentDescription = if (flipped) "Book details. Tap to show the cover." else "Cover. Tap for book details." },
+                .semantics { contentDescription = if (flipped) "Share. Tap the card to show the cover again." else "Cover. Tap to turn it over and share." },
         ) {
             if (rotation <= 90f) {
                 CoverImage(book, 1000, Modifier.fillMaxSize(), shape)
             } else {
                 Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) {
-                    CoverBack(book, conn, settings, shape, onShare)
+                    CoverBack(shape, onShare)
                 }
             }
         }
     }
 }
 
+/** The back of the cover: just the Share button. */
 @Composable
-private fun CoverBack(book: Book, conn: PlayerConnection, settings: Settings, shape: RoundedCornerShape, onShare: () -> Unit) {
-    val lore = LocalLore.current
-    val position = conn.positionOf(book)
-    val fraction = if (book.durationMs > 0) position.toFloat() / book.durationMs else 0f
-    val speed = if (book.id == conn.loadedBookId) conn.speed else settings.speed
-    Column(
+private fun CoverBack(shape: RoundedCornerShape, onShare: () -> Unit) {
+    Box(
         Modifier
             .fillMaxSize()
             .clip(shape)
-            .background(Ink)
-            .padding(horizontal = 50.u, vertical = 46.u),
+            .background(Ink),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(book.title, style = lore(52, FontWeight.ExtraBold, Paper), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        book.seriesLine?.let { OneLine(it, 34, color = lore.primary) }
-        Spacer(Modifier.height(22.u))
-        DottedDivider(color = Paper.copy(alpha = 0.6f))
-        Spacer(Modifier.height(22.u))
-        if (book.author.isNotBlank()) Detail("By", book.author)
-        if (book.narrator.isNotBlank()) Detail("Narrated By", book.narrator)
-        Detail("Length", Format.length(book.durationMs))
-        book.year?.let { Detail("Published", it.toString()) }
-        Detail("Chapters", book.chapters.size.toString())
-        Spacer(Modifier.weight(1f))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("${(fraction * 100).toInt()}%", style = lore(84, FontWeight.ExtraBold, lore.primary))
-            Spacer(Modifier.width(20.u))
-            Text(Format.left(book.durationMs - position, speed), style = lore(32, FontWeight.Normal, Paper), modifier = Modifier.padding(bottom = 16.u))
-            Spacer(Modifier.weight(1f))
-            PillButton(
-                "Share",
-                onShare,
-                Modifier.padding(bottom = 10.u).height(76.u),
-                fill = lore.secondary,
-                textColor = Ink,
-                bold = true,
-            )
-        }
-        Spacer(Modifier.height(14.u))
-        Box(Modifier.fillMaxWidth().height(22.u).clip(CircleShape).background(Paper.copy(alpha = 0.18f))) {
-            Box(Modifier.fillMaxWidth(fraction.coerceIn(0.02f, 1f)).fillMaxHeight().clip(CircleShape).background(lore.primary))
-        }
-    }
-}
-
-@Composable
-private fun Detail(label: String, value: String) {
-    Row(Modifier.padding(vertical = 4.u)) {
-        Text("$label: ", style = lore(32, FontWeight.Bold, Paper))
-        Text(value, style = lore(32, FontWeight.Normal, Paper), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        PillButton(
+            "Share",
+            onShare,
+            Modifier.size(420.u, 120.u),
+            fill = LocalLore.current.secondary,
+            textColor = Ink,
+            bold = true,
+        )
     }
 }
