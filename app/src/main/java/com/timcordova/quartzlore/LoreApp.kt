@@ -6,6 +6,7 @@ import com.timcordova.quartzlore.data.LoreStore
 import com.timcordova.quartzlore.library.CoverCache
 import com.timcordova.quartzlore.library.LibraryScanner
 import com.timcordova.quartzlore.playback.PlayerConnection
+import com.timcordova.quartzlore.playback.SleepTimer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,6 +28,7 @@ class AppGraph(app: Application) {
     val covers = CoverCache(app)
     val scanner = LibraryScanner(app, store, covers)
     val player = PlayerConnection(app, store)
+    val sleep = SleepTimer(app, store)
 }
 
 val Context.graph: AppGraph get() = (applicationContext as LoreApp).graph

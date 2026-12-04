@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- A short buzz when a shake adds time to the sleep timer. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:name=".LoreApp"

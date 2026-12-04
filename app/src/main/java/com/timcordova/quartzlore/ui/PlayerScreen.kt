@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,7 +54,10 @@ import androidx.compose.ui.unit.min
 import com.timcordova.quartzlore.data.Book
 import com.timcordova.quartzlore.data.LoreStore
 import com.timcordova.quartzlore.data.Settings
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.timcordova.quartzlore.graph
 import com.timcordova.quartzlore.playback.PlayerConnection
+import com.timcordova.quartzlore.playback.SleepMode
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
@@ -306,6 +310,9 @@ private fun BottomBar(conn: PlayerConnection, panel: Panel?, onPanel: (Panel?) -
             ) { Text(it, style = lore(56, FontWeight.Bold)) }
             Text("Speed", style = lore(25))
         }
+        BarItem(Modifier.weight(1f), selected = panel == Panel.Sleep, onClick = { onPanel(if (panel == Panel.Sleep) null else Panel.Sleep) }) {
+            SleepBarItem()
+        }
         BarItem(Modifier.weight(1f), selected = panel == Panel.Chapters, onClick = { onPanel(if (panel == Panel.Chapters) null else Panel.Chapters) }) {
             Glyph(LoreGlyph.Menu, Modifier.size(64.u))
             Text("Chapters", style = lore(25))
@@ -315,9 +322,37 @@ private fun BottomBar(conn: PlayerConnection, panel: Panel?, onPanel: (Panel?) -
                 if (showSolid) LoreGlyph.BookmarkSolid else LoreGlyph.Bookmark,
                 Modifier.size(60.u).graphicsLayer { scaleX = pop; scaleY = pop },
             )
-            Text("Add a Bookmark", style = lore(25))
+            Text("Add a Bookmark", style = lore(25), maxLines = 1, softWrap = false)
         }
     }
+}
+
+/** Timer icon plus "Sleep Timer", or the time left once it's running (the clock face fills in). */
+@Composable
+private fun SleepBarItem() {
+    val lore = LocalLore.current
+    val state by LocalContext.current.graph.sleep.state.collectAsStateWithLifecycle()
+    val on = state.mode != SleepMode.Off
+    val pulse by animateFloatAsState(
+        if (state.fading) 0.88f else 1f,
+        spring(dampingRatio = 0.3f, stiffness = Spring.StiffnessLow),
+        label = "sleep pulse",
+    )
+    Glyph(
+        LoreGlyph.Timer,
+        Modifier.size(62.u).graphicsLayer { scaleX = pulse; scaleY = pulse },
+        fill = if (on) lore.secondary else null,
+    )
+    AnimatedContent(
+        targetState = when (state.mode) {
+            SleepMode.Off -> "Sleep Timer"
+            SleepMode.EndOfChapter -> "End of Ch."
+            is SleepMode.Minutes -> Format.clock(state.remainingMs)
+        },
+        transitionSpec = { fadeIn(tween(150)).togetherWith(fadeOut(tween(100))) },
+        contentKey = { it.any { c -> c.isLetter() } },
+        label = "sleep label",
+    ) { Text(it, style = lore(25), maxLines = 1, softWrap = false) }
 }
 
 @Composable

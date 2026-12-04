@@ -15,7 +15,13 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 
 /** Tim's icon set (24 x 24, 1.5 stroke, round caps), straight from the SVGs. */
-enum class LoreGlyph(val strokes: List<String>, val fills: List<String> = emptyList(), val fillCircle: Boolean = false) {
+enum class LoreGlyph(
+    val strokes: List<String>,
+    val fills: List<String> = emptyList(),
+    val fillCircle: Boolean = false,
+    val circleY: Float = 12f,
+    val circleR: Float = 9.6f,
+) {
     Cast(listOf(
         "M2 20.01L2.01 19.9989",
         "M15 20H20C21.1046 20 22 19.1046 22 18V6C22 4.89543 21.1046 4 20 4H4C2.89543 4 2 4.89543 2 6V7",
@@ -35,6 +41,11 @@ enum class LoreGlyph(val strokes: List<String>, val fills: List<String> = emptyL
         "M21.8883 13.5C21.1645 18.3113 17.013 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C16.1006 2 19.6248 4.46819 21.1679 8",
         "M17 8H21.4C21.7314 8 22 7.73137 22 7.4V3",
     ), fillCircle = true),
+    Timer(listOf(
+        "M9 2L15 2",
+        "M12 10L12 14",
+        "M12 22C16.4183 22 20 18.4183 20 14C20 9.58172 16.4183 6 12 6C7.58172 6 4 9.58172 4 14C4 18.4183 7.58172 22 12 22Z",
+    ), fillCircle = true, circleY = 14f, circleR = 7.6f),
     Plus(listOf("M6 12H18", "M12 6V18")),
     Minus(listOf("M6 12H18")),
     Check(listOf("M5 13L9 17L19 7")),
@@ -70,7 +81,7 @@ fun Glyph(
             if (mirror) scale(-1f, 1f, pivot = center)
             scale(size.width / 24f, size.height / 24f, pivot = Offset.Zero)
         }) {
-            if (glyph.fillCircle && fill != null) drawCircle(fill, radius = 9.6f, center = Offset(12f, 12f))
+            if (glyph.fillCircle && fill != null) drawCircle(fill, radius = glyph.circleR, center = Offset(12f, glyph.circleY))
             val fillColor = fill ?: color
             fills.forEach { drawPath(it, fillColor, style = Fill) }
             val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)

@@ -82,6 +82,7 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        graph.sleep.attach(player)
         session = MediaSession.Builder(this, player)
             .setSessionActivity(open)
             .setCallback(SessionCallback())
@@ -102,6 +103,7 @@ class PlaybackService : MediaSessionService() {
         save()
         handler.removeCallbacks(saver)
         session?.run {
+            graph.sleep.detach(player)
             player.release()
             release()
         }

@@ -111,6 +111,8 @@ data class Settings(
     val currentBookId: String? = null,
     /** Set when the Now Playing bar is swiped away, cleared when another book starts. */
     val nowPlayingHidden: Boolean = false,
+    /** The sleep timer length picked last time. */
+    val sleepMinutes: Int = 30,
 ) {
     companion object {
         const val DEFAULT_PRIMARY = 0xFFFBC134.toInt()

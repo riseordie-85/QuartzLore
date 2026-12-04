@@ -72,7 +72,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.ColorUtils
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.timcordova.quartzlore.graph
+import com.timcordova.quartzlore.playback.SleepMode
 import com.timcordova.quartzlore.BuildConfig
 import com.timcordova.quartzlore.data.Book
 import com.timcordova.quartzlore.data.Bookmark
@@ -90,6 +94,7 @@ sealed interface Panel {
     data class Menu(val tab: Int) : Panel
     data object Chapters : Panel
     data object Speed : Panel
+    data object Sleep : Panel
 }
 
 @Composable
@@ -155,6 +160,7 @@ fun PanelHost(
                         )
                         Panel.Chapters -> if (book != null) ChaptersBody(book, conn, cap - 28.u) { onPanel(null) }
                         Panel.Speed -> SpeedBody(conn)
+                        Panel.Sleep -> SleepBody()
                         null -> Spacer(Modifier.height(1.u))
                     }
                 }
@@ -612,5 +618,77 @@ private fun RoundGlyphButton(glyph: LoreGlyph, label: String, onClick: () -> Uni
         contentAlignment = Alignment.Center,
     ) {
         Glyph(glyph, Modifier.size(60.u), color = Paper, strokeWidth = 2.2f)
+    }
+}
+
+// ---- Sleep timer ------------------------------------------------------------------------------
+
+@Composable
+private fun SleepBody() {
+    val timer = LocalContext.current.graph.sleep
+    val state by timer.state.collectAsStateWithLifecycle()
+    val mode = state.mode
+    Column(Modifier.fillMaxWidth().padding(vertical = 20.u), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Sleep Timer", style = lore(44))
+        Spacer(Modifier.height(12.u))
+        AnimatedContent(
+            targetState = mode != SleepMode.Off,
+            transitionSpec = {
+                (fadeIn(tween(200)) + slideInVertically(spring(dampingRatio = 0.8f, stiffness = 400f)) { it / 4 })
+                    .togetherWith(fadeOut(tween(150)))
+                    .using(SizeTransform(clip = false))
+            },
+            label = "sleep on",
+        ) { on ->
+            if (on) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        Format.clock(state.remainingMs),
+                        style = lore(100, FontWeight.ExtraBold, if (state.fading) LocalLore.current.secondary else Ink),
+                    )
+                    Text(
+                        when {
+                            state.fading -> "Fading out… shake your phone for 5 more minutes"
+                            mode == SleepMode.EndOfChapter -> "Stops at the end of this chapter"
+                            else -> "Counts down while the book plays"
+                        },
+                        style = lore(30, FontWeight.Normal),
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(24.u))
+                    Row(horizontalArrangement = Arrangement.spacedBy(24.u)) {
+                        PillButton("+5 min", { timer.extend(5) }, Modifier.height(84.u), bold = true)
+                        PillButton("Turn Off", { timer.cancel() }, Modifier.height(84.u), fill = Paper, textColor = Ink, outlined = true)
+                    }
+                }
+            } else {
+                Text(
+                    "Pick how long to keep listening.",
+                    style = lore(32, FontWeight.Normal),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 10.u),
+                )
+            }
+        }
+        Spacer(Modifier.height(30.u))
+        val chosen = (mode as? SleepMode.Minutes)?.total
+        Row(horizontalArrangement = Arrangement.spacedBy(20.u), modifier = Modifier.padding(vertical = 10.u)) {
+            listOf(5, 10, 15, 30).forEach { m ->
+                ChoicePill("$m min", chosen == m, { timer.startMinutes(m) }, width = 200)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(20.u), modifier = Modifier.padding(vertical = 10.u)) {
+            listOf(45, 60, 90).forEach { m ->
+                ChoicePill("$m min", chosen == m, { timer.startMinutes(m) }, width = 200)
+            }
+            ChoicePill("End of Ch.", mode == SleepMode.EndOfChapter, { timer.startEndOfChapter() }, width = 260)
+        }
+        Spacer(Modifier.height(18.u))
+        Text(
+            "The last 30 seconds fade out. Shake your phone while it fades, or right after it stops, to add 5 minutes.",
+            style = lore(26, FontWeight.Normal),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 30.u),
+        )
     }
 }

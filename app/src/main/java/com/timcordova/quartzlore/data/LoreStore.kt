@@ -201,6 +201,7 @@ class LoreStore(context: Context, private val scope: CoroutineScope) {
         put("skip", s.skipSeconds); put("speed", s.speed.toDouble())
         put("sort", s.sort.name); put("layout", s.layout.name)
         put("current", s.currentBookId ?: JSONObject.NULL); put("nowPlayingHidden", s.nowPlayingHidden)
+        put("sleepMinutes", s.sleepMinutes)
     }
 
     private fun settingsFrom(o: JSONObject): Settings {
@@ -221,6 +222,7 @@ class LoreStore(context: Context, private val scope: CoroutineScope) {
             layout = enumOr(o.optString("layout"), d.layout),
             currentBookId = o.optStringOrNull("current"),
             nowPlayingHidden = o.optBoolean("nowPlayingHidden", false),
+            sleepMinutes = o.optInt("sleepMinutes", d.sleepMinutes),
         )
     }
 
