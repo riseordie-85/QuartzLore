@@ -11,6 +11,17 @@
     <!-- A short buzz when a shake adds time to the sleep timer. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- The link with Quartz Reader: only apps signed with the same key can hold this, so only the
+         Quartz apps can read each other's books and places. It never leaves the phone. -->
+    <permission
+        android:name="com.timcordova.quartz.permission.LINK"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.timcordova.quartz.permission.LINK" />
+
+    <queries>
+        <provider android:authorities="com.timcordova.quartzreader.link" />
+    </queries>
+
     <application
         android:name=".LoreApp"
         android:allowBackup="false"
@@ -49,5 +60,12 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <provider
+            android:name=".link.LoreLinkProvider"
+            android:authorities="com.timcordova.quartzlore.link"
+            android:exported="true"
+            android:readPermission="com.timcordova.quartz.permission.LINK"
+            android:writePermission="com.timcordova.quartz.permission.LINK" />
     </application>
 </manifest>

@@ -232,6 +232,9 @@ fun LoreRoot() {
                     }
                 }
 
+                // The ebook of this audiobook in Quartz Reader, kept in step when the player opens.
+                ReaderLinkCheck(if (screen == Screen.Player) current else null)
+
                 // New achievements drop in over the header; tapping one shares it.
                 AchievementBanner(
                     onShare = { a -> panel = Panel.Share(ShareAchievement(a.title, a.description)) },

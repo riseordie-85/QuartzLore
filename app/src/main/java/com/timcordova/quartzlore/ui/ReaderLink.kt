@@ -1,0 +1,98 @@
+package com.timcordova.quartzlore.ui
+
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.DialogProperties
+import com.timcordova.quartzlore.data.Book
+import com.timcordova.quartzlore.graph
+import com.timcordova.quartzlore.link.LinkAnswers
+import com.timcordova.quartzlore.link.LinkedBook
+import com.timcordova.quartzlore.link.Match
+import com.timcordova.quartzlore.link.QuartzLink
+import com.timcordova.quartzlore.link.link
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private sealed interface ReaderOffer {
+    data class Same(val book: Book, val other: LinkedBook, val playedBefore: Long) : ReaderOffer
+    data class Jump(val chapter: String?, val positionMs: Long) : ReaderOffer
+}
+
+/**
+ * When the player opens on [book], finds its ebook in Quartz Reader. A clear match links on its
+ * own and a doubtful one asks first. When Reader has been read since this was last listened to,
+ * it offers to go to the same place.
+ */
+@Composable
+fun ReaderLinkCheck(book: Book?) {
+    val context = LocalContext.current
+    val graph = context.graph
+    var offer by remember { mutableStateOf<ReaderOffer?>(null) }
+
+    fun jump(book: Book, other: LinkedBook, playedBefore: Long) {
+        if (other.finished || other.placedAt <= playedBefore || other.place <= 0.0) return
+        val mine = book.link(null)
+        val target = QuartzLink.translate(other.chapters, other.length, other.place, mine.chapters, mine.length)
+        val here = graph.player.positionOf(book).toDouble()
+        if (!QuartzLink.apart(target / mine.length, here / mine.length)) return
+        offer = ReaderOffer.Jump(QuartzLink.chapterAt(other.chapters, other.place)?.title?.takeIf { it.isNotBlank() }, target.toLong())
+    }
+
+    LaunchedEffect(book?.id) {
+        val open = book ?: return@LaunchedEffect
+        val playedBefore = graph.store.progress.value[open.id]?.lastPlayedAt ?: 0L
+        val others = withContext(Dispatchers.IO) { QuartzLink.read(context, QuartzLink.READER) }
+        val (other, match) = QuartzLink.find(open.title, open.author, others) ?: return@LaunchedEffect
+        when (LinkAnswers.answer(context, open.id, other.id) ?: if (match == Match.Clear) true else null) {
+            null -> offer = ReaderOffer.Same(open, other, playedBefore)
+            true -> jump(open, other, playedBefore)
+            false -> Unit
+        }
+    }
+
+    when (val shown = offer) {
+        is ReaderOffer.Same -> AlertDialog(
+            onDismissRequest = { offer = null },
+            properties = DialogProperties(dismissOnClickOutside = false),
+            title = { Text("Same book?") },
+            text = {
+                Text("“${shown.other.title}”${shown.other.author.takeIf { it.isNotBlank() }?.let { " by $it" }.orEmpty()} in Quartz Reader looks like this audiobook. Keep the two in step?")
+            },
+            confirmButton = {
+                TextButton({
+                    offer = null
+                    LinkAnswers.remember(context, shown.book.id, shown.other.id, true)
+                    jump(shown.book, shown.other, shown.playedBefore)
+                }) { Text("Same book") }
+            },
+            dismissButton = {
+                TextButton({
+                    LinkAnswers.remember(context, shown.book.id, shown.other.id, false)
+                    offer = null
+                }) { Text("Not the same") }
+            },
+        )
+        is ReaderOffer.Jump -> AlertDialog(
+            onDismissRequest = { offer = null },
+            properties = DialogProperties(dismissOnClickOutside = false),
+            title = { Text("Go to where you're reading?") },
+            text = { Text("Quartz Reader is further along" + (shown.chapter?.let { ", in $it." } ?: ".")) },
+            confirmButton = {
+                TextButton({
+                    offer = null
+                    graph.player.seekTo(shown.positionMs)
+                }) { Text("Go there") }
+            },
+            dismissButton = { TextButton({ offer = null }) { Text("Stay here") } },
+        )
+        null -> Unit
+    }
+}
