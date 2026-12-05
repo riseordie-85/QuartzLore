@@ -35,8 +35,8 @@ and an Achievements tab that shows your progress. See [docs/achievements.md](doc
 - Quartz Lore and Quartz Reader find the same book in each other and keep your place in step. When the
   ebook is further along, Lore offers to go there.
 - In Quartz Reader, Read-Along plays the audiobook from the page you're on, with Lore's player beside the
-  page, and pages that turn with the narration. With a map from Quartz Calibrator, each sentence is
-  highlighted as it's read.
+  page, and pages that turn with the narration. With a map from [Quartz Calibrator](https://quartz.timcordova.com/calibrator/)
+  (a free desktop app), each sentence is highlighted as it's read.
 - Everything goes between the two apps on your phone. Only apps signed with the same key can ask Lore
   for anything.
 
