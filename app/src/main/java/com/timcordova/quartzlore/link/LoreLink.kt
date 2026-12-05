@@ -8,6 +8,11 @@ import android.net.Uri
 import com.timcordova.quartzlore.data.Book
 import com.timcordova.quartzlore.data.Progress
 import com.timcordova.quartzlore.graph
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Answers to "is this the same book?", kept on this phone only. */
 object LinkAnswers {
@@ -27,8 +32,8 @@ fun Book.link(progress: Progress?) = LinkedBook(
     id = id,
     title = title,
     author = author,
-    chapters = chapters.map { LinkChapter(it.title, it.startMs.toDouble()) }
-        .ifEmpty { tracks.map { LinkChapter(it.name, it.startMs.toDouble()) } },
+    // File names aren't chapter names: without real chapters, places move by how far through.
+    chapters = chapters.map { LinkChapter(it.title, it.startMs.toDouble()) },
     length = durationMs.toDouble(),
     place = (progress?.positionMs ?: 0L).toDouble(),
     placedAt = progress?.lastPlayedAt ?: 0L,
@@ -42,9 +47,17 @@ class LoreLinkProvider : ContentProvider() {
     override fun onCreate() = true
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor {
-        val store = requireNotNull(context).graph.store
-        val progress = store.progress.value
-        return QuartzLink.cursor(store.books.value.map { it.link(progress[it.id]) })
+        val context = requireNotNull(context)
+        if (!QuartzLink.trusted(context)) return QuartzLink.cursor(emptyList())
+        val books = runBlocking {
+            // Asked while Lore wasn't running: the main thread is free only once the app has
+            // started, and the library file loads a moment after that.
+            val store = withContext(Dispatchers.Main) { context.graph.store }
+            withTimeoutOrNull(3_000) { store.libraryLoaded.first { it } }
+            val progress = store.progress.value
+            store.books.value.map { it.link(progress[it.id]) }
+        }
+        return QuartzLink.cursor(books)
     }
 
     override fun getType(uri: Uri): String? = null

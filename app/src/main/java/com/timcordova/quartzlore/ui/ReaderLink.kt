@@ -1,6 +1,8 @@
 package com.timcordova.quartzlore.ui
 
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,32 +34,37 @@ private sealed interface ReaderOffer {
  * it offers to go to the same place.
  */
 @Composable
-fun ReaderLinkCheck(book: Book?) {
+fun ReaderLinkCheck(book: Book?, playedBefore: Long?) {
     val context = LocalContext.current
     val graph = context.graph
     var offer by remember { mutableStateOf<ReaderOffer?>(null) }
 
     fun jump(book: Book, other: LinkedBook, playedBefore: Long) {
-        if (other.finished || other.placedAt <= playedBefore || other.place <= 0.0) return
+        if (other.finished || other.placedAt <= playedBefore || other.place <= 0.0 || other.length <= 0.0) return
         val mine = book.link(null)
+        if (mine.length <= 0.0) return
         val target = QuartzLink.translate(other.chapters, other.length, other.place, mine.chapters, mine.length)
         val here = graph.player.positionOf(book).toDouble()
-        if (!QuartzLink.apart(target / mine.length, here / mine.length)) return
+        // Only when Reader is ahead, by more than a page's worth of listening.
+        if (target - here <= maxOf(0.003 * mine.length, 60_000.0)) return
         offer = ReaderOffer.Jump(QuartzLink.chapterAt(other.chapters, other.place)?.title?.takeIf { it.isNotBlank() }, target.toLong())
     }
 
     LaunchedEffect(book?.id) {
         val open = book ?: return@LaunchedEffect
-        val playedBefore = graph.store.progress.value[open.id]?.lastPlayedAt ?: 0L
+        // Taken before the player opened the book, since opening it saves a fresh time.
+        val before = playedBefore ?: graph.store.progress.value[open.id]?.lastPlayedAt ?: 0L
         val others = withContext(Dispatchers.IO) { QuartzLink.read(context, QuartzLink.READER) }
         val (other, match) = QuartzLink.find(open.title, open.author, others) ?: return@LaunchedEffect
         when (LinkAnswers.answer(context, open.id, other.id) ?: if (match == Match.Clear) true else null) {
-            null -> offer = ReaderOffer.Same(open, other, playedBefore)
-            true -> jump(open, other, playedBefore)
+            null -> offer = ReaderOffer.Same(open, other, before)
+            true -> jump(open, other, before)
             false -> Unit
         }
     }
 
+    val lore = LocalLore.current
+    MaterialTheme(darkColorScheme(primary = lore.primary, secondary = lore.secondary)) {
     when (val shown = offer) {
         is ReaderOffer.Same -> AlertDialog(
             onDismissRequest = { offer = null },
@@ -94,5 +101,6 @@ fun ReaderLinkCheck(book: Book?) {
             dismissButton = { TextButton({ offer = null }) { Text("Stay here") } },
         )
         null -> Unit
+    }
     }
 }

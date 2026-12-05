@@ -89,6 +89,8 @@ fun LoreRoot() {
     val secondary by animateColorAsState(targetSecondary, tween(700), label = "secondary")
 
     var screen by rememberSaveable { mutableStateOf(Screen.Home) }
+    // When the book being opened was last played, read before opening it saves a new time.
+    var playedBeforeOpen by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var openedFrom by rememberSaveable { mutableStateOf("last") }
     var panel by remember { mutableStateOf<Panel?>(null) }
     var backProgress by remember { mutableFloatStateOf(0f) }
@@ -178,6 +180,7 @@ fun LoreRoot() {
                                                 conn = conn,
                                                 store = store,
                                                 onOpenPlayer = { book, from ->
+                                                    playedBeforeOpen = book.id to (store.progress.value[book.id]?.lastPlayedAt ?: 0L)
                                                     if (book.id != settings.currentBookId || conn.loadedBookId != book.id) conn.open(book)
                                                     openedFrom = from
                                                     panel = null
@@ -233,7 +236,10 @@ fun LoreRoot() {
                 }
 
                 // The ebook of this audiobook in Quartz Reader, kept in step when the player opens.
-                ReaderLinkCheck(if (screen == Screen.Player) current else null)
+                ReaderLinkCheck(
+                    if (screen == Screen.Player) current else null,
+                    playedBeforeOpen?.takeIf { it.first == current?.id }?.second,
+                )
 
                 // New achievements drop in over the header; tapping one shares it.
                 AchievementBanner(

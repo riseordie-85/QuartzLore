@@ -1,6 +1,9 @@
 package com.timcordova.quartzlore.link
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Binder
+import android.os.Process
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
@@ -35,12 +38,17 @@ data class LinkedBook(
 enum class Match { Clear, Maybe, None }
 
 object QuartzLink {
-    /** Only apps signed with the same key as this one can hold it. */
-    const val PERMISSION = "com.timcordova.quartz.permission.LINK"
     const val READER = "com.timcordova.quartzreader.link"
     const val LORE = "com.timcordova.quartzlore.link"
 
     private val COLUMNS = arrayOf("id", "title", "author", "chapters", "length", "place", "placedAt", "finished", "primary", "secondary")
+
+    /**
+     * Whether the app asking is signed with this app's own key: only the Quartz apps are. Anything
+     * else gets an empty answer, and a mismatched build quietly doesn't link.
+     */
+    fun trusted(context: Context): Boolean =
+        context.packageManager.checkSignatures(Binder.getCallingUid(), Process.myUid()) == PackageManager.SIGNATURE_MATCH
 
     /** The books for a provider to hand back. */
     fun cursor(books: List<LinkedBook>): Cursor = MatrixCursor(COLUMNS).apply {
