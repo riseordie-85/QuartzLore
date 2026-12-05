@@ -272,7 +272,28 @@ object QuartzLink {
         to: List<LinkChapter>,
         toLength: Double,
     ): Double {
-        if (fromLength <= 0 || toLength <= 0) return 0.0
+        val stretch = stretchAt(from, fromLength, place, to, toLength) ?: return 0.0
+        val at = place.coerceIn(0.0, fromLength)
+        val fraction = stretch.fraction(at)
+        return (stretch.toStart + fraction * (stretch.toEnd - stretch.toStart)).coerceIn(0.0, toLength)
+    }
+
+    /** A stretch between two chapters both copies share, in each copy's own measure. */
+    data class Stretch(val fromStart: Double, val fromEnd: Double, val toStart: Double, val toEnd: Double) {
+        /** How far through the stretch [place] is, from 0 to 1. */
+        fun fraction(place: Double): Double =
+            if (fromEnd <= fromStart) 0.0 else ((place - fromStart) / (fromEnd - fromStart)).coerceIn(0.0, 1.0)
+    }
+
+    /** The stretch [place] falls in: from the last chapter both copies share to the next one. */
+    fun stretchAt(
+        from: List<LinkChapter>,
+        fromLength: Double,
+        place: Double,
+        to: List<LinkChapter>,
+        toLength: Double,
+    ): Stretch? {
+        if (fromLength <= 0 || toLength <= 0) return null
         val points = buildList {
             add(0.0 to 0.0)
             addAll(sharedAnchors(from, to).filter { it.first > 0 && it.second > 0 && it.first < fromLength && it.second < toLength })
@@ -282,9 +303,7 @@ object QuartzLink {
         val index = points.indexOfLast { it.first <= at }.coerceIn(0, points.size - 2)
         val (fromStart, toStart) = points[index]
         val (fromEnd, toEnd) = points[index + 1]
-        val span = fromEnd - fromStart
-        val fraction = if (span <= 0) 0.0 else (at - fromStart) / span
-        return (toStart + fraction * (toEnd - toStart)).coerceIn(0.0, toLength)
+        return Stretch(fromStart, fromEnd, toStart, toEnd)
     }
 
     /** The chapter a place falls in, to say where the other copy is up to. */
