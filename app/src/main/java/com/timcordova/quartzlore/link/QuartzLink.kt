@@ -250,6 +250,17 @@ object QuartzLink {
     }
 
     /**
+     * The shared chapters, the same whichever copy a place moves from, so a place moved there and
+     * back ends up where it started: always worked out in one order, then turned around if needed.
+     */
+    private fun sharedAnchors(from: List<LinkChapter>, to: List<LinkChapter>): List<Pair<Double, Double>> {
+        val a = from.joinToString("|") { chapterKey(it.title).orEmpty() }
+        val b = to.joinToString("|") { chapterKey(it.title).orEmpty() }
+        val swap = from.size > to.size || (from.size == to.size && a > b)
+        return if (swap) anchors(to, from).map { (x, y) -> y to x } else anchors(from, to)
+    }
+
+    /**
      * Moves [place] in one copy to the same spot in the other: lined up at every chapter both
      * have, and in between by how far through that stretch it is. With no chapters in common it
      * falls back to how far through the whole book it is.
@@ -264,7 +275,7 @@ object QuartzLink {
         if (fromLength <= 0 || toLength <= 0) return 0.0
         val points = buildList {
             add(0.0 to 0.0)
-            addAll(anchors(from, to).filter { it.first > 0 && it.second > 0 && it.first < fromLength && it.second < toLength })
+            addAll(sharedAnchors(from, to).filter { it.first > 0 && it.second > 0 && it.first < fromLength && it.second < toLength })
             add(fromLength to toLength)
         }
         val at = place.coerceIn(0.0, fromLength)
