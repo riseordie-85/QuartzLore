@@ -71,8 +71,13 @@ data class Progress(
     val lastPlayedAt: Long = 0,
     val finished: Boolean = false,
     val listenedMs: Long = 0,
+    /** When the place last changed, by playing or by skipping while paused. */
+    val movedAt: Long = 0,
 ) {
     val started get() = positionMs > 0 || lastPlayedAt > 0
+
+    /** When this book's place was last set, for Quartz Reader to tell whether it's newer than its own. */
+    val placedAt get() = maxOf(lastPlayedAt, movedAt)
 }
 
 data class Bookmark(

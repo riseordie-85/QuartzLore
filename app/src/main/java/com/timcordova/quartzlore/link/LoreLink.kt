@@ -36,7 +36,7 @@ fun Book.link(progress: Progress?) = LinkedBook(
     chapters = chapters.map { LinkChapter(it.title, it.startMs.toDouble()) },
     length = durationMs.toDouble(),
     place = (progress?.positionMs ?: 0L).toDouble(),
-    placedAt = progress?.lastPlayedAt ?: 0L,
+    placedAt = progress?.placedAt ?: 0L,
     finished = progress?.finished == true,
     primary = primary,
     secondary = secondary,

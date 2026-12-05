@@ -180,7 +180,7 @@ fun LoreRoot() {
                                                 conn = conn,
                                                 store = store,
                                                 onOpenPlayer = { book, from ->
-                                                    playedBeforeOpen = book.id to (store.progress.value[book.id]?.lastPlayedAt ?: 0L)
+                                                    playedBeforeOpen = book.id to (store.progress.value[book.id]?.placedAt ?: 0L)
                                                     if (book.id != settings.currentBookId || conn.loadedBookId != book.id) conn.open(book)
                                                     openedFrom = from
                                                     panel = null

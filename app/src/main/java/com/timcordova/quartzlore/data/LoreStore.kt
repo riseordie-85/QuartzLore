@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.abs
 
 /**
  * Everything Quartz Lore remembers, kept as small JSON files in the app's private storage.
@@ -70,9 +71,13 @@ class LoreStore(context: Context, private val scope: CoroutineScope) {
         _progress.update { all ->
             val old = all[bookId] ?: Progress()
             val playedNow = listenedMs > 0
+            val now = System.currentTimeMillis()
+            // A skip of a second or more while paused counts as moving the place too.
+            val moved = playedNow || abs(positionMs - old.positionMs) >= 1_000
             all + (bookId to old.copy(
                 positionMs = positionMs,
-                lastPlayedAt = if (playedNow || old.lastPlayedAt == 0L) System.currentTimeMillis() else old.lastPlayedAt,
+                lastPlayedAt = if (playedNow || old.lastPlayedAt == 0L) now else old.lastPlayedAt,
+                movedAt = if (moved) now else old.movedAt,
                 finished = finished ?: (old.finished && !playedNow),
                 listenedMs = old.listenedMs + listenedMs,
             ))
@@ -232,14 +237,14 @@ class LoreStore(context: Context, private val scope: CoroutineScope) {
     private fun progressJson(map: Map<String, Progress>) = JSONObject().apply {
         map.forEach { (id, p) ->
             put(id, JSONObject().put("pos", p.positionMs).put("last", p.lastPlayedAt)
-                .put("finished", p.finished).put("listened", p.listenedMs))
+                .put("finished", p.finished).put("listened", p.listenedMs).put("moved", p.movedAt))
         }
     }
 
     private fun progressFrom(o: JSONObject): Map<String, Progress> = buildMap {
         o.keys().forEach { id ->
             val p = o.getJSONObject(id)
-            put(id, Progress(p.optLong("pos"), p.optLong("last"), p.optBoolean("finished"), p.optLong("listened")))
+            put(id, Progress(p.optLong("pos"), p.optLong("last"), p.optBoolean("finished"), p.optLong("listened"), p.optLong("moved")))
         }
     }
 

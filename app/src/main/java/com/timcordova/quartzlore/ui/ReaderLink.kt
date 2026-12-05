@@ -70,7 +70,7 @@ fun ReaderLinkCheck(book: Book?, playedBefore: Long?) {
         if (offer != null) return@LaunchedEffect
         // The first time, the time from before the player opened the book, since opening it
         // saves a fresh one. After that, whatever was played here before leaving counts.
-        val stored = graph.store.progress.value[open.id]?.lastPlayedAt ?: 0L
+        val stored = graph.store.progress.value[open.id]?.placedAt ?: 0L
         val before = if (checked != open.id) playedBefore ?: stored else stored
         checked = open.id
         val others = withContext(Dispatchers.IO) { QuartzLink.read(context, QuartzLink.READER) }
