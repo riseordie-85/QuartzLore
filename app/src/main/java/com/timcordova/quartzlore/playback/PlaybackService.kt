@@ -51,6 +51,9 @@ class PlaybackService : MediaSessionService() {
     private var playingSince = 0L
     private val scope = MainScope()
 
+    /** The sleep timer as last shared with Quartz Reader. */
+    private var sleepExtras = Bundle()
+
     private lateinit var recorder: SessionRecorder
     private var saves = 0
 
@@ -201,15 +204,22 @@ class PlaybackService : MediaSessionService() {
                 }
                 .distinctUntilChanged()
                 .collect { (mode, left) ->
-                    session?.setSessionExtras(
-                        Bundle().apply {
-                            putString(QuartzLink.Player.SLEEP_MODE, mode)
-                            putLong(QuartzLink.Player.SLEEP_LEFT, left)
-                        },
-                    )
+                    val extras = Bundle().apply {
+                        putString(QuartzLink.Player.SLEEP_MODE, mode)
+                        putLong(QuartzLink.Player.SLEEP_LEFT, left)
+                    }
+                    sleepExtras = extras
+                    // Only to Quartz Reader, not to every app that can see the media session.
+                    val current = session ?: return@collect
+                    current.connectedControllers.filter(::trusted).forEach { current.setSessionExtras(it, extras) }
                 }
         }
     }
+
+    /** Lore itself, and apps signed with its key: Quartz Reader. */
+    private fun trusted(controller: MediaSession.ControllerInfo): Boolean =
+        controller.uid == Process.myUid() ||
+            packageManager.checkSignatures(controller.uid, Process.myUid()) == PackageManager.SIGNATURE_MATCH
 
     /** Where the player is on the loaded book's whole timeline. */
     private fun place(player: Player): Pair<Book, Long>? {
@@ -229,6 +239,8 @@ class PlaybackService : MediaSessionService() {
         val (index, offset) = book.locate(target)
         if (MediaIds.parse(player.currentMediaItem?.mediaId)?.first == book.id) {
             player.seekTo(index, offset)
+            // After a playback error the player sits idle until it's prepared again.
+            if (player.playbackState == Player.STATE_IDLE) player.prepare()
         } else {
             // Keep the place in the book that was playing before it's replaced.
             save()
@@ -246,15 +258,14 @@ class PlaybackService : MediaSessionService() {
          * its player bar needs.
          */
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-            val trusted = controller.uid == Process.myUid() ||
-                packageManager.checkSignatures(controller.uid, Process.myUid()) == PackageManager.SIGNATURE_MATCH
-            if (!trusted) return super.onConnect(session, controller)
+            if (!trusted(controller)) return super.onConnect(session, controller)
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().apply {
                 listOf(QuartzLink.Player.OPEN, QuartzLink.Player.SEEK, QuartzLink.Player.SLEEP, QuartzLink.Player.BOOKMARK)
                     .forEach { add(SessionCommand(it, Bundle.EMPTY)) }
             }.build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
+                .setSessionExtras(sleepExtras)
                 .build()
         }
 
@@ -266,22 +277,26 @@ class PlaybackService : MediaSessionService() {
         ): ListenableFuture<SessionResult> {
             val player = session.player
             fun done(ok: Boolean) = Futures.immediateFuture(SessionResult(if (ok) SessionResult.RESULT_SUCCESS else SessionError.ERROR_BAD_VALUE))
+            // Seeks and bookmarks name their book, so they never land in another one that's playing now.
+            fun meant(book: Book) = args.getString(QuartzLink.Player.BOOK).let { it == null || it == book.id }
             return when (customCommand.customAction) {
                 QuartzLink.Player.OPEN -> {
                     val result = SettableFuture.create<SessionResult>()
                     scope.launch {
                         // Started by Reader, Lore's library may still be loading.
                         withTimeoutOrNull(5_000) { graph.store.libraryLoaded.first { it } }
-                        val book = graph.store.book(args.getString(QuartzLink.Player.BOOK))
-                        if (book != null && book.tracks.isNotEmpty()) {
+                        val book = graph.store.book(args.getString(QuartzLink.Player.BOOK))?.takeIf { it.tracks.isNotEmpty() }
+                        // Reader may have gone while the library loaded; then nobody wants this anymore.
+                        val stillThere = controller in session.connectedControllers
+                        if (book != null && stillThere) {
                             open(player, book, args.getLong(QuartzLink.Player.POSITION), args.getBoolean(QuartzLink.Player.PLAY))
                         }
-                        result.set(SessionResult(if (book != null) SessionResult.RESULT_SUCCESS else SessionError.ERROR_BAD_VALUE))
+                        result.set(SessionResult(if (book != null && stillThere) SessionResult.RESULT_SUCCESS else SessionError.ERROR_BAD_VALUE))
                     }
                     result
                 }
                 QuartzLink.Player.SEEK -> {
-                    val (book, _) = place(player) ?: return done(false)
+                    val (book, _) = place(player)?.takeIf { meant(it.first) } ?: return done(false)
                     val (index, offset) = book.locate(args.getLong(QuartzLink.Player.POSITION).coerceIn(0, book.durationMs))
                     player.seekTo(index, offset)
                     done(true)
@@ -295,8 +310,9 @@ class PlaybackService : MediaSessionService() {
                     done(true)
                 }
                 QuartzLink.Player.BOOKMARK -> {
-                    val (book, position) = place(player) ?: return done(false)
+                    val (book, position) = place(player)?.takeIf { meant(it.first) } ?: return done(false)
                     graph.store.addBookmark(book.id, position)
+                    graph.log.event(Kinds.BOOKMARK, book.id, position)
                     done(true)
                 }
                 else -> super.onCustomCommand(session, controller, customCommand, args)
