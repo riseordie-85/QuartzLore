@@ -67,6 +67,9 @@ object QuartzLink {
         /** In each file's details: where that file starts on the whole book, in milliseconds. */
         const val TRACK_START = "quartz.trackStart"
 
+        /** In each file's details: the file's name, which Read-Along maps go by. */
+        const val TRACK_NAME = "quartz.trackName"
+
         /** In the session's extras: the sleep timer as "off", "minutes" or "chapter", and its time left. */
         const val SLEEP_MODE = "quartz.sleepMode"
         const val SLEEP_LEFT = "quartz.sleepLeft"

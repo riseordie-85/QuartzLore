@@ -297,7 +297,12 @@ class PlaybackService : MediaSessionService() {
                 }
                 QuartzLink.Player.SEEK -> {
                     val (book, _) = place(player)?.takeIf { meant(it.first) } ?: return done(false)
-                    val (index, offset) = book.locate(args.getLong(QuartzLink.Player.POSITION).coerceIn(0, book.durationMs))
+                    // A Read-Along map gives places as a file and a time in it.
+                    val fileName = args.getString(QuartzLink.Player.TRACK_NAME)
+                    val start = if (fileName == null) 0L else {
+                        book.tracks.firstOrNull { it.name.equals(fileName, ignoreCase = true) }?.startMs ?: return done(false)
+                    }
+                    val (index, offset) = book.locate((start + args.getLong(QuartzLink.Player.POSITION)).coerceIn(0, book.durationMs))
                     player.seekTo(index, offset)
                     done(true)
                 }
@@ -354,7 +359,12 @@ object MediaIds {
             .setArtworkUri(book.coverPath?.let { Uri.fromFile(File(it)) })
             .setIsPlayable(true)
             .setIsBrowsable(false)
-            .setExtras(Bundle().apply { putLong(QuartzLink.Player.TRACK_START, book.tracks.getOrNull(index)?.startMs ?: 0L) })
+            .setExtras(
+                Bundle().apply {
+                    putLong(QuartzLink.Player.TRACK_START, book.tracks.getOrNull(index)?.startMs ?: 0L)
+                    putString(QuartzLink.Player.TRACK_NAME, book.tracks.getOrNull(index)?.name)
+                },
+            )
             .build()
         val builder = MediaItem.Builder().setMediaId(id(book.id, index)).setMediaMetadata(metadata)
         if (withUri) book.tracks.getOrNull(index)?.let { builder.setUri(it.uri) }
