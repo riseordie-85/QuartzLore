@@ -6,7 +6,12 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +43,16 @@ fun ReaderLinkCheck(book: Book?, playedBefore: Long?) {
     val context = LocalContext.current
     val graph = context.graph
     var offer by remember { mutableStateOf<ReaderOffer?>(null) }
+    // Counts each return to Lore, so coming back from Reader checks again.
+    var resumes by remember { mutableIntStateOf(0) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val watcher = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) resumes++ }
+        lifecycle.addObserver(watcher)
+        onDispose { lifecycle.removeObserver(watcher) }
+    }
+    // The book the first check ran for: later checks use the last-played time Lore has now.
+    var checked by remember { mutableStateOf<String?>(null) }
 
     fun jump(book: Book, other: LinkedBook, playedBefore: Long) {
         if (other.finished || other.placedAt <= playedBefore || other.place <= 0.0 || other.length <= 0.0) return
@@ -50,10 +65,14 @@ fun ReaderLinkCheck(book: Book?, playedBefore: Long?) {
         offer = ReaderOffer.Jump(QuartzLink.chapterAt(other.chapters, other.place)?.title?.takeIf { it.isNotBlank() }, target.toLong())
     }
 
-    LaunchedEffect(book?.id) {
+    LaunchedEffect(book?.id, resumes) {
         val open = book ?: return@LaunchedEffect
-        // Taken before the player opened the book, since opening it saves a fresh time.
-        val before = playedBefore ?: graph.store.progress.value[open.id]?.lastPlayedAt ?: 0L
+        if (offer != null) return@LaunchedEffect
+        // The first time, the time from before the player opened the book, since opening it
+        // saves a fresh one. After that, whatever was played here before leaving counts.
+        val stored = graph.store.progress.value[open.id]?.lastPlayedAt ?: 0L
+        val before = if (checked != open.id) playedBefore ?: stored else stored
+        checked = open.id
         val others = withContext(Dispatchers.IO) { QuartzLink.read(context, QuartzLink.READER) }
         val (other, match) = QuartzLink.find(open.title, open.author, others) ?: return@LaunchedEffect
         when (LinkAnswers.answer(context, open.id, other.id) ?: if (match == Match.Clear) true else null) {
