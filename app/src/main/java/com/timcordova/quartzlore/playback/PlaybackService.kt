@@ -2,9 +2,12 @@ package com.timcordova.quartzlore.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -16,13 +19,25 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import com.timcordova.quartzlore.AppGraph
 import com.timcordova.quartzlore.LoreApp
 import com.timcordova.quartzlore.MainActivity
 import com.timcordova.quartzlore.data.Book
 import com.timcordova.quartzlore.data.Kinds
+import com.timcordova.quartzlore.link.QuartzLink
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /**
@@ -34,6 +49,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var graph: AppGraph
     private val handler = Handler(Looper.getMainLooper())
     private var playingSince = 0L
+    private val scope = MainScope()
 
     private lateinit var recorder: SessionRecorder
     private var saves = 0
@@ -95,6 +111,9 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                // Changed from Quartz Reader too, so the speed is kept the same way Lore's own screen keeps it.
+                val speed = playbackParameters.speed
+                if (graph.store.settings.value.speed != speed) graph.store.updateSettings { it.copy(speed = speed) }
                 recorder.roll(player)
                 graph.log.event(Kinds.SPEED, recorder.current(player)?.first, value = (playbackParameters.speed * 100).toLong())
             }
@@ -127,6 +146,7 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(open)
             .setCallback(SessionCallback())
             .build()
+        shareSleepTimer()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -140,6 +160,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         session?.player?.let { recorder.end(it) }
         save()
         handler.removeCallbacks(saver)
@@ -165,7 +186,123 @@ class PlaybackService : MediaSessionService() {
         graph.store.saveProgress(bookId, position, listened, finished = if (finished) true else null)
     }
 
+    /** The sleep timer, for Quartz Reader's player bar: whether it's on, and roughly how long is left. */
+    private fun shareSleepTimer() {
+        scope.launch {
+            graph.sleep.state
+                .map { state ->
+                    val mode = when (state.mode) {
+                        SleepMode.Off -> "off"
+                        is SleepMode.Minutes -> "minutes"
+                        SleepMode.EndOfChapter -> "chapter"
+                    }
+                    // To the minute, so the session isn't updated every tick.
+                    mode to (state.remainingMs + 59_999) / 60_000 * 60_000
+                }
+                .distinctUntilChanged()
+                .collect { (mode, left) ->
+                    session?.setSessionExtras(
+                        Bundle().apply {
+                            putString(QuartzLink.Player.SLEEP_MODE, mode)
+                            putLong(QuartzLink.Player.SLEEP_LEFT, left)
+                        },
+                    )
+                }
+        }
+    }
+
+    /** Where the player is on the loaded book's whole timeline. */
+    private fun place(player: Player): Pair<Book, Long>? {
+        val (bookId, _) = MediaIds.parse(player.currentMediaItem?.mediaId) ?: return null
+        val book = graph.store.book(bookId) ?: return null
+        val track = book.tracks.getOrNull(player.currentMediaItemIndex) ?: return null
+        return book to (track.startMs + player.currentPosition).coerceIn(0, book.durationMs)
+    }
+
+    /** Makes [book] the current book at [positionMs], as opening it in Lore would. */
+    private fun open(player: Player, book: Book, positionMs: Long, play: Boolean) {
+        val store = graph.store
+        val target = positionMs.coerceIn(0, book.durationMs)
+        store.updateSettings { it.copy(currentBookId = book.id, nowPlayingHidden = false) }
+        store.removeFromUpNext(book.id)
+        if (store.progress.value[book.id]?.finished == true) store.setFinished(book.id, false)
+        val (index, offset) = book.locate(target)
+        if (MediaIds.parse(player.currentMediaItem?.mediaId)?.first == book.id) {
+            player.seekTo(index, offset)
+        } else {
+            // Keep the place in the book that was playing before it's replaced.
+            save()
+            player.setMediaItems(book.tracks.indices.map { MediaIds.item(book, it, withUri = true) }, index, offset)
+            player.setPlaybackSpeed(store.settings.value.speed)
+            player.prepare()
+        }
+        if (play) player.play()
+    }
+
     private inner class SessionCallback : MediaSession.Callback {
+        /**
+         * Everyone gets the usual controls: the notification, lock screen, headphones and cars.
+         * Apps signed with Lore's own key, which is to say Quartz Reader, also get the commands
+         * its player bar needs.
+         */
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val trusted = controller.uid == Process.myUid() ||
+                packageManager.checkSignatures(controller.uid, Process.myUid()) == PackageManager.SIGNATURE_MATCH
+            if (!trusted) return super.onConnect(session, controller)
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().apply {
+                listOf(QuartzLink.Player.OPEN, QuartzLink.Player.SEEK, QuartzLink.Player.SLEEP, QuartzLink.Player.BOOKMARK)
+                    .forEach { add(SessionCommand(it, Bundle.EMPTY)) }
+            }.build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            val player = session.player
+            fun done(ok: Boolean) = Futures.immediateFuture(SessionResult(if (ok) SessionResult.RESULT_SUCCESS else SessionError.ERROR_BAD_VALUE))
+            return when (customCommand.customAction) {
+                QuartzLink.Player.OPEN -> {
+                    val result = SettableFuture.create<SessionResult>()
+                    scope.launch {
+                        // Started by Reader, Lore's library may still be loading.
+                        withTimeoutOrNull(5_000) { graph.store.libraryLoaded.first { it } }
+                        val book = graph.store.book(args.getString(QuartzLink.Player.BOOK))
+                        if (book != null && book.tracks.isNotEmpty()) {
+                            open(player, book, args.getLong(QuartzLink.Player.POSITION), args.getBoolean(QuartzLink.Player.PLAY))
+                        }
+                        result.set(SessionResult(if (book != null) SessionResult.RESULT_SUCCESS else SessionError.ERROR_BAD_VALUE))
+                    }
+                    result
+                }
+                QuartzLink.Player.SEEK -> {
+                    val (book, _) = place(player) ?: return done(false)
+                    val (index, offset) = book.locate(args.getLong(QuartzLink.Player.POSITION).coerceIn(0, book.durationMs))
+                    player.seekTo(index, offset)
+                    done(true)
+                }
+                QuartzLink.Player.SLEEP -> {
+                    when (val minutes = args.getInt(QuartzLink.Player.MINUTES)) {
+                        0 -> graph.sleep.cancel()
+                        -1 -> graph.sleep.startEndOfChapter()
+                        else -> graph.sleep.startMinutes(minutes.coerceIn(1, 240))
+                    }
+                    done(true)
+                }
+                QuartzLink.Player.BOOKMARK -> {
+                    val (book, position) = place(player) ?: return done(false)
+                    graph.store.addBookmark(book.id, position)
+                    done(true)
+                }
+                else -> super.onCustomCommand(session, controller, customCommand, args)
+            }
+        }
+
         /** Controllers send only IDs; the service fills in the file and details from the library. */
         override fun onAddMediaItems(
             mediaSession: MediaSession,
@@ -201,6 +338,7 @@ object MediaIds {
             .setArtworkUri(book.coverPath?.let { Uri.fromFile(File(it)) })
             .setIsPlayable(true)
             .setIsBrowsable(false)
+            .setExtras(Bundle().apply { putLong(QuartzLink.Player.TRACK_START, book.tracks.getOrNull(index)?.startMs ?: 0L) })
             .build()
         val builder = MediaItem.Builder().setMediaId(id(book.id, index)).setMediaMetadata(metadata)
         if (withUri) book.tracks.getOrNull(index)?.let { builder.setUri(it.uri) }

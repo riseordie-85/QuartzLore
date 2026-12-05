@@ -41,6 +41,37 @@ object QuartzLink {
     const val READER = "com.timcordova.quartzreader.link"
     const val LORE = "com.timcordova.quartzlore.link"
 
+    /**
+     * Quartz Lore's player, as Quartz Reader's player bar drives it. Play, pause, skips and
+     * chapters are the player's own commands; these are the extras, and Lore only lets apps
+     * signed with its own key send them.
+     */
+    object Player {
+        const val PACKAGE = "com.timcordova.quartzlore"
+        const val SERVICE = "com.timcordova.quartzlore.playback.PlaybackService"
+
+        /** Opens a book at a place on its whole timeline: [BOOK], [POSITION], [PLAY]. */
+        const val OPEN = "quartz.open"
+        /** Goes to a place on the whole book: [POSITION]. */
+        const val SEEK = "quartz.seek"
+        /** Sets the sleep timer: [MINUTES], with 0 to turn it off and -1 for the end of the chapter. */
+        const val SLEEP = "quartz.sleep"
+        /** Bookmarks where the book is now. */
+        const val BOOKMARK = "quartz.bookmark"
+
+        const val BOOK = "book"
+        const val POSITION = "position"
+        const val PLAY = "play"
+        const val MINUTES = "minutes"
+
+        /** In each file's details: where that file starts on the whole book, in milliseconds. */
+        const val TRACK_START = "quartz.trackStart"
+
+        /** In the session's extras: the sleep timer as "off", "minutes" or "chapter", and its time left. */
+        const val SLEEP_MODE = "quartz.sleepMode"
+        const val SLEEP_LEFT = "quartz.sleepLeft"
+    }
+
     private val COLUMNS = arrayOf("id", "title", "author", "chapters", "length", "place", "placedAt", "finished", "primary", "secondary")
 
     /**
